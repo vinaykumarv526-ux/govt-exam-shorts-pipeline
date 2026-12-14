@@ -170,31 +170,33 @@ def create_itpo_emblem():
 
 
 def create_default_emblem():
-    """Official Central Government Ashoka Stambh Seal fallback."""
+    """Official Government Recruitment Seal fallback (clean ASCII, zero missing glyphs)."""
     w, h = 420, 360
     img = Image.new("RGBA", (w, h), (255, 255, 255, 255))
     draw = ImageDraw.Draw(img)
 
     cx, cy = w // 2, h // 2
-    r = 145
-    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill="#F8FAFC", outline="#0B3C5D", width=6)
-    draw.ellipse((cx - r + 10, cy - r + 10, cx + r - 10, cy + r - 10), fill="#FFFFFF", outline="#0B3C5D", width=2)
+    r = 152
+    draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill="#FFFDF5", outline="#B8860B", width=7)
+    draw.ellipse((cx - r + 14, cy - r + 14, cx + r - 14, cy + r - 14), fill="#FFFFFF", outline="#0B3C5D", width=3)
 
-    font_head = get_font(18, bold=True)
-    draw.text((cx, cy - 105), "GOVERNMENT OF INDIA", fill="#0B3C5D", font=font_head, anchor="mm")
+    font_head = get_font(17, bold=True)
+    draw.text((cx, cy - 88), "OFFICIAL GOVT", fill="#0B3C5D", font=font_head, anchor="mm")
+    draw.text((cx, cy - 66), "RECRUITMENT", fill="#D32F2F", font=font_head, anchor="mm")
 
-    # Emblem lions stylized silhouette
-    draw.rectangle([cx - 36, cy - 50, cx + 36, cy + 20], fill="#0B3C5D")
-    draw.ellipse((cx - 45, cy - 65, cx - 15, cy - 25), fill="#0B3C5D")
-    draw.ellipse((cx + 15, cy - 65, cx + 45, cy - 25), fill="#0B3C5D")
-    draw.ellipse((cx - 18, cy - 75, cx + 18, cy - 30), fill="#0B3C5D")
+    # Tricolor accent ribbon
+    draw.rectangle([cx - 65, cy - 36, cx + 65, cy - 22], fill="#FF9933")
+    draw.rectangle([cx - 65, cy - 22, cx + 65, cy - 8], fill="#F8FAFC")
+    draw.rectangle([cx - 65, cy - 8, cx + 65, cy + 6], fill="#138808")
 
-    # Base with Ashoka chakra
-    draw.rectangle([cx - 55, cy + 20, cx + 55, cy + 40], fill="#D32F2F")
-    draw.ellipse((cx - 16, cy + 45, cx + 16, cy + 77), outline="#0B3C5D", width=3)
+    # Ashoka Chakra emblem in center
+    draw.ellipse((cx - 22, cy + 14, cx + 22, cy + 58), outline="#0B3C5D", width=4)
+    for deg in range(0, 360, 30):
+        rad = math.radians(deg)
+        draw.line((cx, cy + 36, cx + int(18 * math.cos(rad)), cy + 36 + int(18 * math.sin(rad))), fill="#0B3C5D", width=2)
 
-    font_motto = get_font(18, bold=True)
-    draw.text((cx, cy + 105), "सत्यमेव जयते", fill="#0B3C5D", font=font_motto, anchor="mm")
+    font_motto = get_font(16, bold=True)
+    draw.text((cx, cy + 88), "SATYAMEVA JAYATE", fill="#0B3C5D", font=font_motto, anchor="mm")
 
     path = os.path.join(EMBLEMS_DIR, "default_emblem.png")
     img.save(path)

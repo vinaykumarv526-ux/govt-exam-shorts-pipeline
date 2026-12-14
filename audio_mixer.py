@@ -1,15 +1,18 @@
 """
-Audio Pipeline:
-Manages copyright-free background music, downloads/synthesizes royalty-free tracks,
-and loops them under videos at -18dB with fade-in and fade-out.
+Audio & Voiceover Pipeline (v2):
+- Generates energetic AI voiceover narration via edge-tts (Indian English / Hindi)
+- Synthesizes/loads copyright-free upbeat background music
+- Mixes Voiceover (0 dB) + Background Music (-18 dB ducked loop) cleanly with FFmpeg
 """
 
 import os
+import re
 import glob
 import math
 import random
+import asyncio
 import subprocess
-import urllib.request
+from typing import Dict, Any, Optional, Tuple
 import numpy as np
 from scipy.io import wavfile
 import imageio_ffmpeg
@@ -17,33 +20,113 @@ import imageio_ffmpeg
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "audio")
 os.makedirs(AUDIO_DIR, exist_ok=True)
 
-# Royalty-free Creative Commons / Public Domain ambient audio URLs for auto-download
-PUBLIC_DOMAIN_TRACKS = [
-    {
-        "filename": "uplifting_corporate_ambient.wav",
-        "url": "https://ia800905.us.archive.org/19/items/free_music_archive_tracks/calm_corporate_preview.wav"
-    }
-]
+
+def _clean_for_speech(text: str) -> str:
+    """Normalizes currency, abbreviations, and symbols so TTS reads them naturally."""
+    if not text:
+        return ""
+    s = str(text)
+    s = s.replace("₹", "Rupees ").replace("Rs.", "Rupees ").replace("Rs ", "Rupees ")
+    s = re.sub(r"\s*[-–]\s*", " to ", s)
+    s = s.replace("&", " and ").replace("/", " or ")
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def build_narration_script(exam_data: Dict[str, Any], method_name: str, language: str = "en") -> str:
+    """Builds a punchy 14-20 second vertical-reel narration script (~38 words max) with a strong 3s hook."""
+    org = (exam_data.get("org_short") or exam_data.get("org_name") or "Government")[:18]
+    table = exam_data.get("table", {})
+    vac = _clean_for_speech(table.get("Total Vacancies", exam_data.get("vacancy_callout", "multiple posts")))[:28]
+    qual = _clean_for_speech(str(table.get("Qualification", "12th or Graduate")).split(",")[0])[:28]
+    salary = _clean_for_speech(table.get("Salary / Pay") or table.get("Stipend / Pay") or "govt pay scale")[:32]
+    last_date = _clean_for_speech(str(table.get("Application Last Date", "soon")).split("(")[0])[:22]
+
+    if language == "hi":
+        return (
+            f"Big Government Job Alert! {org} mein {vac} ki bharti aayi hai! "
+            f"Salary {salary}. Qualification {qual}. "
+            f"Last date {last_date}. Apply link ke liye comment mein LINK likhein aur save karein!"
+        )
+
+    if method_name == "dark_urgency_countdown":
+        return (
+            f"Stop scrolling! {org} last date is {last_date}! "
+            f"{vac} open, salary {salary}, {qual} eligible. "
+            f"Save this reel now and comment LINK to apply!"
+        )
+
+    if method_name == "eligibility_hook_table":
+        return (
+            f"Attention {qual} students! {org} has announced {vac}! "
+            f"Salary {salary}, apply before {last_date}. "
+            f"Comment PDF below for the official notification link!"
+        )
+
+    return (
+        f"Big government job alert! {org} just announced {vac}! "
+        f"Salary {salary}. {qual} candidates can apply before {last_date}. "
+        f"Comment LINK below for the apply link and save this reel!"
+    )
+
+
+def get_media_duration(media_path: str) -> float:
+    """Probes media duration via FFmpeg stderr."""
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    res = subprocess.run([ffmpeg_exe, "-i", media_path], stderr=subprocess.PIPE, stdout=subprocess.PIPE, text=True, errors="ignore")
+    for line in res.stderr.splitlines():
+        if "Duration:" in line:
+            try:
+                part = line.split("Duration:")[1].split(",")[0].strip()
+                h, m, s = part.split(":")
+                return float(h) * 3600 + float(m) * 60 + float(s)
+            except Exception:
+                pass
+    return 0.0
+
+
+def generate_voiceover(
+    exam_data: Dict[str, Any],
+    output_path: str,
+    method_name: str = "kinetic_voiceover_reveal",
+    voice: str = "en-IN-PrabhatNeural",
+    rate: str = "+14%",
+    language: str = "en",
+) -> Tuple[Optional[str], float]:
+    """Synthesizes voiceover narration via edge-tts and returns (path, duration_seconds)."""
+    script = build_narration_script(exam_data, method_name=method_name, language=language)
+    try:
+        import edge_tts
+
+        async def _synth():
+            comm = edge_tts.Communicate(script, voice=voice, rate=rate)
+            await comm.save(output_path)
+
+        asyncio.run(_synth())
+        if os.path.exists(output_path) and os.path.getsize(output_path) > 1000:
+            dur = get_media_duration(output_path)
+            print(f"[Audio] Voiceover synthesized ({voice}, {dur:.2f}s) -> {os.path.basename(output_path)}")
+            return output_path, dur
+    except Exception as e:
+        print(f"[Audio Warning] edge-tts voiceover failed ({e}); continuing with background track.")
+    return None, 0.0
 
 
 def synthesize_royalty_free_ambient_loop(output_path: str, duration_sec: float = 30.0, sample_rate: int = 44100):
     """
-    Synthesizes a warm, soothing, copyright-free lo-fi corporate chord progression
-    (Cmaj9 -> Am9 -> Fmaj7 -> Gsus4) using physical modeling harmonics.
-    Completely 100% royalty-free and guaranteed to work completely offline.
+    Synthesizes an energetic, modern copyright-free marimba + pulse corporate beat
+    (Cmaj9 -> Am9 -> Fmaj7 -> G6) with rhythmic drive for short-form retention.
     """
     total_samples = int(duration_sec * sample_rate)
     t = np.linspace(0, duration_sec, total_samples, endpoint=False)
     audio = np.zeros(total_samples, dtype=np.float32)
 
-    # Chord frequencies (Hz) for a modern, motivating corporate background
-    # Progression: C -> Am -> F -> G
-    chord_duration = 3.75  # seconds per chord (8 chords in 30s)
+    chord_duration = 2.0  # Faster 2s chord motion (~120 BPM feel)
     chords = [
-        [261.63, 329.63, 392.00, 493.88],  # Cmaj7 (C4, E4, G4, B4)
-        [220.00, 261.63, 329.63, 392.00],  # Am7   (A3, C4, E4, G4)
-        [174.61, 220.00, 261.63, 329.63],  # Fmaj7 (F3, A3, C4, E4)
-        [196.00, 246.94, 293.66, 392.00],  # G6    (G3, B3, D4, G4)
+        [261.63, 329.63, 392.00, 493.88],  # Cmaj7
+        [220.00, 261.63, 329.63, 392.00],  # Am7
+        [174.61, 220.00, 261.63, 329.63],  # Fmaj7
+        [196.00, 246.94, 293.66, 392.00],  # G6
     ]
 
     for chord_idx in range(int(math.ceil(duration_sec / chord_duration))):
@@ -57,146 +140,125 @@ def synthesize_royalty_free_ambient_loop(output_path: str, duration_sec: float =
 
         chord_notes = chords[chord_idx % len(chords)]
         sub_t = np.linspace(0, end_time - start_time, sub_len, endpoint=False)
-        envelope = np.exp(-1.4 * sub_t) * (1.0 - np.exp(-30.0 * sub_t))
 
-        # Add arpeggio/marimba warmth
-        for note_pos, freq in enumerate(chord_notes):
-            # Staggered arpeggiated onset
-            arp_delay = note_pos * 0.12
-            mask = sub_t >= arp_delay
-            delayed_t = np.maximum(0, sub_t - arp_delay)
-            note_env = np.exp(-2.2 * delayed_t) * mask
+        # Upbeat eighth-note arpeggio plucks
+        for step in range(8):
+            step_delay = step * 0.25
+            if step_delay >= (end_time - start_time):
+                break
+            freq = chord_notes[step % len(chord_notes)]
+            mask = sub_t >= step_delay
+            dt = np.maximum(0, sub_t - step_delay)
+            pluck_env = np.exp(-6.0 * dt) * mask
+            audio[idx_start:idx_end] += (
+                0.22 * np.sin(2 * np.pi * freq * sub_t) + 0.08 * np.sin(4 * np.pi * freq * sub_t)
+            ) * pluck_env
 
-            # Fundamental + soft harmonics
-            sine = np.sin(2 * np.pi * freq * sub_t)
-            harmonic2 = 0.35 * np.sin(4 * np.pi * freq * sub_t)
-            harmonic3 = 0.15 * np.sin(6 * np.pi * freq * sub_t)
-            harmonic4 = 0.05 * np.sin(8 * np.pi * freq * sub_t)
+        # Soft punchy pulse on beats 0, 0.5, 1.0, 1.5
+        for beat in range(4):
+            bt = beat * 0.5
+            mask = sub_t >= bt
+            dt = np.maximum(0, sub_t - bt)
+            kick_env = np.exp(-18.0 * dt) * mask
+            kick_freq = 65.0 + 70.0 * np.exp(-35.0 * dt)
+            audio[idx_start:idx_end] += 0.25 * np.sin(2 * np.pi * kick_freq * dt) * kick_env
 
-            audio[idx_start:idx_end] += (sine + harmonic2 + harmonic3 + harmonic4) * note_env * 0.22
+    # Warm pad bed
+    for pf in [130.81, 164.81, 196.00]:
+        audio += 0.04 * np.sin(2 * np.pi * pf * t)
 
-        # Gentle sub-bass warmth on root note
-        root_freq = chord_notes[0] / 2.0
-        bass_env = np.exp(-0.8 * sub_t)
-        audio[idx_start:idx_end] += 0.28 * np.sin(2 * np.pi * root_freq * sub_t) * bass_env
-
-    # Soft ambient pad bed underneath
-    pad_freqs = [130.81, 164.81, 196.00]
-    for pf in pad_freqs:
-        audio += 0.06 * np.sin(2 * np.pi * pf * t)
-
-    # Normalize to -3dB peak before conversion
     max_val = np.max(np.abs(audio))
     if max_val > 0:
-        audio = audio / max_val * 0.7
+        audio = audio / max_val * 0.72
 
-    # Stereo expansion with slight channel phase offset
-    left_channel = audio
-    # Right channel delayed by 8ms for spatial depth
     delay_samples = int(0.008 * sample_rate)
-    right_channel = np.roll(audio, delay_samples)
-
-    stereo = np.column_stack((left_channel, right_channel))
-    int16_audio = (stereo * 32767).astype(np.int16)
-
-    wavfile.write(output_path, sample_rate, int16_audio)
+    stereo = np.column_stack((audio, np.roll(audio, delay_samples)))
+    wavfile.write(output_path, sample_rate, (stereo * 32767).astype(np.int16))
     return output_path
 
 
 def ensure_background_track() -> str:
-    """
-    Finds an existing track in assets/audio or downloads/synthesizes one.
-    """
+    """Finds an existing music track in assets/audio or synthesizes an upbeat loop."""
     extensions = ("*.mp3", "*.wav", "*.m4a", "*.aac", "*.ogg")
     existing_files = []
     for ext in extensions:
-        existing_files.extend(glob.glob(os.path.join(AUDIO_DIR, ext)))
+        for p in glob.glob(os.path.join(AUDIO_DIR, ext)):
+            if not os.path.basename(p).startswith(("vo_", "test_")):
+                existing_files.append(p)
 
     if existing_files:
         return random.choice(existing_files)
 
-    # If none present, synthesize high quality fallback
-    default_synth_path = os.path.join(AUDIO_DIR, "ambient_corporate_loop.wav")
-    print(f"[Audio] Synthesizing copyright-free ambient corporate background music -> {default_synth_path}")
+    default_synth_path = os.path.join(AUDIO_DIR, "upbeat_alert_loop.wav")
+    print(f"[Audio] Synthesizing upbeat copyright-free background beat -> {default_synth_path}")
     synthesize_royalty_free_ambient_loop(default_synth_path, duration_sec=32.0)
     return default_synth_path
 
 
-def mix_audio_into_video(video_path: str, output_path: str, target_db: float = -18.0, custom_audio_path: str = None) -> str:
+def mix_audio_into_video(
+    video_path: str,
+    output_path: str,
+    target_db: float = -18.0,
+    custom_audio_path: str = None,
+    voiceover_path: Optional[str] = None,
+) -> str:
     """
-    Mixes looped background audio into video at target_db (-18dB) with smooth fade-in and fade-out
-    using imageio_ffmpeg binary.
+    Mixes voiceover (0 dB, clear foreground) + looped background music (-18 dB) into video.
+    Falls back cleanly to music-only at -18 dB if no voiceover is provided.
     """
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     audio_file = custom_audio_path or ensure_background_track()
+    duration = get_media_duration(video_path) or 18.0
+    fade_out_start = max(0.5, duration - 1.2)
+    linear_bg = 10.0 ** (target_db / 20.0)
 
-    # Get video duration using ffprobe/ffmpeg
-    probe_cmd = [
-        ffmpeg_exe, "-i", video_path
-    ]
-    res = subprocess.run(probe_cmd, stderr=subprocess.PIPE, stdout=subprocess.PIPE, text=True, errors="ignore")
-    duration = 15.0  # default fallback
-    for line in res.stderr.splitlines():
-        if "Duration:" in line:
-            try:
-                part = line.split("Duration:")[1].split(",")[0].strip()
-                h, m, s = part.split(":")
-                duration = float(h) * 3600 + float(m) * 60 + float(s)
-                break
-            except Exception:
-                pass
-
-    fade_out_start = max(0.5, duration - 1.5)
-
-    # Convert dB to linear volume factor: 10^(dB / 20)
-    # -18 dB = 10^(-18/20) = 0.12589
-    linear_volume = 10.0 ** (target_db / 20.0)
-
-    # FFmpeg audio filter graph:
-    # 1. aloop: loop audio indefinitely
-    # 2. atrim: trim to video duration
-    # 3. volume: attenuate to -18dB
-    # 4. afade: fade-in 0.5s, fade-out 1.5s
-    filter_complex = (
-        f"[1:a]aloop=loop=-1:size=2e+09,"
-        f"atrim=0:{duration:.2f},"
-        f"volume={linear_volume:.4f},"
-        f"afade=t=in:st=0:d=0.5,"
-        f"afade=t=out:st={fade_out_start:.2f}:d=1.5[aout]"
-    )
-
-    cmd = [
-        ffmpeg_exe, "-y",
-        "-i", video_path,
-        "-i", audio_file,
-        "-filter_complex", filter_complex,
-        "-map", "0:v:0",
-        "-map", "[aout]",
-        "-c:v", "copy",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-shortest",
-        output_path
-    ]
-
-    print(f"[Audio] Merging background track '{os.path.basename(audio_file)}' at {target_db} dB into {output_path}")
-    sub_res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="ignore")
-    if sub_res.returncode != 0:
-        print(f"[Audio Warning] Direct muxing error: {sub_res.stderr[-300:]}")
-        # Simple fallback
-        fallback_cmd = [
+    if voiceover_path and os.path.exists(voiceover_path):
+        # Mix Voiceover (input 2) at 1.25x clear level + Background Beat (input 1) ducked at -18dB
+        filter_complex = (
+            f"[1:a]aloop=loop=-1:size=2e+09,atrim=0:{duration:.2f},"
+            f"volume={linear_bg:.4f},afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_start:.2f}:d=1.2[bg];"
+            f"[2:a]apad=whole_dur={duration:.2f},atrim=0:{duration:.2f},volume=1.25[vo];"
+            f"[bg][vo]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]"
+        )
+        cmd = [
             ffmpeg_exe, "-y",
             "-i", video_path,
             "-i", audio_file,
-            "-filter:a", f"volume={linear_volume:.4f}",
+            "-i", voiceover_path,
+            "-filter_complex", filter_complex,
+            "-map", "0:v:0",
+            "-map", "[aout]",
             "-c:v", "copy",
             "-c:a", "aac",
+            "-b:a", "192k",
             "-shortest",
-            output_path
+            output_path,
         ]
-        subprocess.run(fallback_cmd, check=True)
+        print(f"[Audio] Mixing Voiceover + '{os.path.basename(audio_file)}' ({target_db} dB) -> {os.path.basename(output_path)}")
+    else:
+        filter_complex = (
+            f"[1:a]aloop=loop=-1:size=2e+09,atrim=0:{duration:.2f},"
+            f"volume={linear_bg:.4f},afade=t=in:st=0:d=0.4,afade=t=out:st={fade_out_start:.2f}:d=1.2[aout]"
+        )
+        cmd = [
+            ffmpeg_exe, "-y",
+            "-i", video_path,
+            "-i", audio_file,
+            "-filter_complex", filter_complex,
+            "-map", "0:v:0",
+            "-map", "[aout]",
+            "-c:v", "copy",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-shortest",
+            output_path,
+        ]
+        print(f"[Audio] Mixing background track '{os.path.basename(audio_file)}' at {target_db} dB -> {os.path.basename(output_path)}")
 
-    print(f"[Audio] Successfully generated final video with audio: {output_path}")
+    sub_res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="ignore")
+    if sub_res.returncode != 0:
+        raise RuntimeError(f"FFmpeg audio mix failed: {sub_res.stderr[-400:]}")
+
     return output_path
 
 

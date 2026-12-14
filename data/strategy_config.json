@@ -1,0 +1,68 @@
+{
+  "active_method": "kinetic_voiceover_reveal",
+  "method_order": [
+    "kinetic_voiceover_reveal",
+    "flash_cards_hinglish",
+    "dark_urgency_countdown",
+    "eligibility_hook_table"
+  ],
+  "methods": {
+    "kinetic_voiceover_reveal": {
+      "label": "Method 1: Urgent Hook + Progressive Table Reveal + Indian-EN Voiceover",
+      "voice": "en-IN-PrabhatNeural",
+      "voice_rate": "+18%",
+      "language": "en",
+      "duration": 18.0,
+      "fps": 30,
+      "slots_per_day": 2,
+      "slot_hours_ist": ["10:00", "19:30"],
+      "cta_mode": "comment_link",
+      "theme_mode": "light_high_contrast"
+    },
+    "flash_cards_hinglish": {
+      "label": "Method 2: Rapid Kinetic Flash Cards + Hindi/Hinglish Voiceover",
+      "voice": "hi-IN-MadhurNeural",
+      "voice_rate": "+14%",
+      "language": "hi",
+      "duration": 18.0,
+      "fps": 30,
+      "slots_per_day": 2,
+      "slot_hours_ist": ["09:00", "20:00"],
+      "cta_mode": "comment_apply",
+      "theme_mode": "light_high_contrast"
+    },
+    "dark_urgency_countdown": {
+      "label": "Method 3: Dark-Mode Deadline Urgency + Fast 15s Loop",
+      "voice": "en-IN-NeerjaNeural",
+      "voice_rate": "+15%",
+      "language": "en",
+      "duration": 15.0,
+      "fps": 30,
+      "slots_per_day": 3,
+      "slot_hours_ist": ["09:30", "14:30", "19:30"],
+      "cta_mode": "save_and_comment",
+      "theme_mode": "dark_neon_alert"
+    },
+    "eligibility_hook_table": {
+      "label": "Method 4: Qualification-First Hook + Full Specification Card",
+      "voice": "en-IN-PrabhatNeural",
+      "voice_rate": "+10%",
+      "language": "en",
+      "duration": 20.0,
+      "fps": 30,
+      "slots_per_day": 2,
+      "slot_hours_ist": ["11:00", "18:30"],
+      "cta_mode": "comment_pdf",
+      "theme_mode": "light_high_contrast"
+    }
+  },
+  "evaluation": {
+    "lookback_days": 7,
+    "min_avg_views_to_keep": 300,
+    "min_total_views_to_keep": 1500,
+    "min_wow_growth_pct": 0.0,
+    "last_evaluated_at": null,
+    "last_decision": "INITIAL_PIVOT_FROM_STATIC_MOCK",
+    "consecutive_keeps": 0
+  }
+}

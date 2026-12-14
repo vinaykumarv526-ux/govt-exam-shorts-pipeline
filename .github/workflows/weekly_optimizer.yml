@@ -1,0 +1,61 @@
+name: Weekly Autonomous Channel Growth Optimizer
+
+on:
+  schedule:
+    # Runs every Sunday at 02:00 UTC (07:30 AM IST) - 1h before Sunday's daily render
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      simulate_avg_views:
+        description: 'Optional simulated avg views/reel for testing (leave empty for live Meta API)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  observe-and-optimize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python Requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests python-dotenv
+
+      - name: Observe Channel & Auto-Switch Strategy if Needed
+        env:
+          META_PAGE_ID: ${{ secrets.META_PAGE_ID }}
+          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
+        run: |
+          SIM="${{ github.event.inputs.simulate_avg_views }}"
+          if [ -n "$SIM" ]; then
+            python growth_optimizer.py --simulate-avg-views "$SIM"
+          else
+            python growth_optimizer.py
+          fi
+
+      - name: Commit & Push Strategy Decision
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/strategy_config.json data/growth_history.json || true
+          if git diff --staged --quiet; then
+            echo "No strategy changes to commit."
+          else
+            git commit -m "chore(optimizer): weekly channel growth evaluation [skip ci]"
+            git push
+          fi

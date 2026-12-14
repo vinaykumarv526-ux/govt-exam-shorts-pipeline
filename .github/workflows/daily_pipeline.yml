@@ -2,22 +2,18 @@ name: 24/7 Autonomous Govt Exam Shorts Pipeline (Facebook Reels)
 
 on:
   schedule:
-    # Runs twice daily at 03:00 and 15:00 UTC (08:30 AM and 08:30 PM IST) completely autonomously
-    - cron: '0 3,15 * * *'
+    # Runs once daily at 03:00 UTC (08:30 AM IST) - fills next 2 days of non-duplicate peak slots
+    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
+      source:
+        description: 'Notification source (auto=live with fallback, live, mock)'
+        required: false
+        default: 'auto'
       days:
-        description: 'Number of days to schedule ahead'
+        description: 'Number of days ahead to keep scheduled'
         required: false
         default: '2'
-      slots_per_day:
-        description: 'Publishing slots per day'
-        required: false
-        default: '3'
-      duration:
-        description: 'Video duration in seconds (15-30s)'
-        required: false
-        default: '15.0'
       live_publish:
         description: 'Execute live API upload (true/false)'
         type: boolean
@@ -27,9 +23,10 @@ on:
     branches:
       - main
     paths:
-      - '.github/workflows/**'
+      - '.github/workflows/daily_pipeline.yml'
       - 'renderer.py'
       - 'scraper.py'
+      - 'audio_mixer.py'
       - 'scheduler.py'
       - 'run_pipeline.py'
 
@@ -63,30 +60,22 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Setup Credentials & Environment
+      - name: Execute Autonomous Reels Growth Pipeline (Live Scrape + Strategy Config)
         env:
           META_PAGE_ID: ${{ secrets.META_PAGE_ID }}
           META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
         run: |
-          echo "Meta Facebook credentials loaded."
-
-      - name: Execute Autonomous Shorts Pipeline (Facebook Reels Only)
-        env:
-          META_PAGE_ID: ${{ secrets.META_PAGE_ID }}
-          META_PAGE_ACCESS_TOKEN: ${{ secrets.META_PAGE_ACCESS_TOKEN }}
-        run: |
+          SOURCE="${{ github.event.inputs.source || 'auto' }}"
           DAYS="${{ github.event.inputs.days || '2' }}"
-          SLOTS="${{ github.event.inputs.slots_per_day || '3' }}"
-          DURATION="${{ github.event.inputs.duration || '15.0' }}"
           LIVE="${{ github.event.inputs.live_publish || 'true' }}"
 
           EXTRA_ARGS="--platforms facebook"
-          if [ "$LIVE" = "true" ] || [ -n "$META_PAGE_ACCESS_TOKEN" ]; then
+          if [ "$LIVE" = "true" ] && [ -n "$META_PAGE_ACCESS_TOKEN" ]; then
             EXTRA_ARGS="$EXTRA_ARGS --live-publish"
           fi
 
-          echo "Running autonomous pipeline (Facebook Reels Only) for $DAYS day(s) with $SLOTS slot(s)/day..."
-          python run_pipeline.py --days $DAYS --slots-per-day $SLOTS --duration $DURATION $EXTRA_ARGS
+          echo "Running autonomous pipeline (source=$SOURCE, days=$DAYS)..."
+          python run_pipeline.py --source $SOURCE --days $DAYS $EXTRA_ARGS
 
       - name: Upload Generated Videos & Posters Artifacts
         uses: actions/upload-artifact@v4
@@ -100,13 +89,14 @@ jobs:
           retention-days: 14
 
       - name: Commit & Push Updated Pipeline State
+        if: always()
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/pipeline_state.json data/scraped/ output/pipeline_summary_*.json
+          git add data/pipeline_state.json data/posted_history.json data/token_health.json data/scraped/ output/pipeline_summary_*.json || true
           if git diff --staged --quiet; then
             echo "No state changes to commit."
           else
-            git commit -m "chore(pipeline): update state and scheduled slots [skip ci]"
+            git commit -m "chore(pipeline): update state, history and health [skip ci]"
             git push
           fi
