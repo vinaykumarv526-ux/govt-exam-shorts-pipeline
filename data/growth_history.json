@@ -1,0 +1,13 @@
+[
+  {
+    "timestamp": "2026-12-20T07:46:13.110840+00:00",
+    "active_method": "kinetic_voiceover_reveal",
+    "decision": "TOKEN_BLOCKED",
+    "reason": "Cannot observe Facebook Page metrics: Error validating access token: The session has been invalidated because the user changed their password or Facebook has changed the session for security reasons.",
+    "metrics": {
+      "ok": false,
+      "error": "Error validating access token: The session has been invalidated because the user changed their password or Facebook has changed the session for security reasons.",
+      "code": 190
+    }
+  }
+]
